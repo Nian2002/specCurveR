@@ -1,0 +1,563 @@
+---
+title: "Take-home exam template"
+format: html
+---
+
+# Task 1: Describe and compare
+
+The zip-file we provided contains a directory *plots* which contains the original mva plot, *mva_hurricanes_original.png*, as well the new plot *mva_hurricanes_new.png* which results from the code given by our colleague Daniel Krähmer. 
+
+Let's start with the original mva plot. Examine the plot and answer the following questions in 3-5 sentences each: 
+
+![original-mva-plot](plots/mva_hurricanes_original.png)
+
+1. Describe 1-2 of the patterns you can identify in the original plot. Which configuration(s) result in rather low or rather high marginal effects?
+**Answer:** Most effect estimates cluster between 0 and 5 additional deaths with the original specification producing an effect about 5 deaths. Higher marginal effects are seen when using negative binomial models rather than log(fatalities+1) and when retaining outliers rather than dropping them. Lower or even negative effects come mostly from using linear dollar amounts for damages combined with dropping outliers and not controlling for year effects.
+
+
+2. What does the original multiverse plot reveal about how consistent the estimated effects are across the different analyses? Based on the plot, do you think the original finding holds up when alternative analysis choices are considered? Explain your reasoning.
+**Answer:** The estimates vary quite a lot across specifications, from about -1 to +12 extra deaths. Most specifications yield positive effects nonetheless, the magnitude varies substantially based on analytical choices. The original finding of a positive effect does show up in most specifications, though the specific magnitude depends heavily on model choices-particularly in terms of outlier treatment and type of regression model.
+
+
+3. Some points in the plot are marked as statistically significant, while others are not. What does this pattern tell you about the strength and reliability of the original finding?
+**Answer:** ：Only a tiny share of the specs makes it past the stat sig hurdle (p<0.05) seen by those filled dots there. Most estimates, even lots of positive ones, don’t make it to standard significance levels. This shows that statistical significance mostly hangs on particular analytical choices meaning the effect likely isn’t solid across other fair specs.
+
+
+Now let's move on to the new plot. This plot shows the same data but is plotted using heatmap strips (bottom) and a density plot of the marginal effects of extra deaths (top; a density plot is essentially a smoothed out histogram). A heatmap is a visual representation of data where values are represented by colors, typically using a color gradient from darker to lighter colors to indicate higher and lower values, respectively. Thus, the darker the color shown for each section on the x-axis, the more times this specification is run for the corresponding marginal effect. The density plot shows the density of the amount of time each marginal effect is reached through the various combinations. This plot shows all 1,728 combinations, as opposed to the original plot which only showed the top 50 and bottom 50 combinations. 
+
+Examine the plot and answer the following questions in 3-5 sentences: 
+
+![new-mva-plot](plots/mva_hurricanes_new.png)
+
+1. What patterns do you see in the second plot? Are most of the estimated marginal effects positive, negative, or close to zero? Where is the peak (mode) of the distribution? 
+**Answer:** Most estimated effects are positive­. The peak of the distribution occurs at values just about equal to zero, slightly positive (approximately 0-1 additional deaths). This is a right-skewed distribution extending to about 10 additional deaths; however, most of the estimates are within the range between 0 and 3. Negative estimates seem to be very few; in fact, only a small portion of the left tail accommodates them.
+
+2. How does this visualization compare to the original plot? What differences do you notice?
+**Answer:** The new plot displays all 1,728 specifications, not just the extreme 100.This is a better presentation of the distribution. Most estimates are much less than those suggested by selection of extremes in the original plot. The differences between analytical choices that drive different magnitudes of effects become much easier in this heatmap format than they were with dots and lines from the original.
+
+3. Does the second plot change your understanding of how consistent the results are across the 1,700+ analyses, compared to the original plot that only showed the top and bottom 50 estimates? Explain why/why not.
+**Answer:** The second plot shows greater consistency than was seen in the original. While the original plot mostly spoke to the range from negative to high positive effects, in reality, most estimates are clustered very close to small positive values-a fact better illustrated by the density plot. The full distribution shows that those extreme estimates are outliers rather than typical results-there is more consistency in finding small positive effects than was implied by the original visualization.
+
+4. Based on the second plot, would you say the evidence for a consistent positive relationship between hurricane name femininity and fatalities is stronger, weaker, or about the same as suggested by the original plot? Explain briefly.
+**Answer:** The evidence is not as strong as originally assumed. Though most estimates are positive, they cluster around very small effect sizes with substantial density at the lowest possible effects. Such a near-zero concentration of estimates would suggest that to the extent there is any relationship, it is much smaller than was indicated by the original specification. The problem with statistical significance remains because most of this central mass is likely to fall below typical thresholds.
+
+5. Be critical: Is it easy to read all the information from the second plot?  What aspects of the design do you find helpful or confusing?
+**Answer:** The density plot clearly shares what the general distribution shape is and concentration of estimates, but note that without looking carefully at the legend and color coding the heatmap strips are not easy to read. One has to cross-reference between the density plot and heatmap to tie a particular analytical choice with its effect, which makes it difficult to answer the question of which particular combination yields what outcome. The reference values on the right side do help but this version actually takes even more cognitive effort than the original version to extract some specific information.
+
+
+# Task 2: Building up the new plot
+
+The new plot consists again of two parts, a density plot (upper panel) and a 
+heatmap strip plot (bottom panel).
+We will build up the density plot step-by-step. Comments marked with the 
+tag *TODO* are for you to fill. Set the chunk option from eval=FALSE to eval=TRUE
+when rendering the HTML.
+
+## Step 1: Load libraries and data
+
+First, we load the data and rename the variables, so they correspond to the labels
+in the plot.
+
+```{r message=FALSE}
+# --- Required Packages ---
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(patchwork)
+library(viridis)
+library(rlang)
+library(forcats)
+library(ggtext)
+```
+
+```{r eval=TRUE}
+# --- Load and Prepare Data ---
+df <- read.csv("data/hurricane_mva_results.csv", sep = ";") # read in results from multiverse analysis
+df <- df %>% mutate(significant = p < 0.05) # create binary variable indicating significant effect size
+
+# Define outcome and predictors
+outcome_var <- "edif" # represents the additional deaths when a hurricane has a feminine rather than a male sounding name
+
+# Variable display labels
+# These labels sum up the different possible decisions in a group k*
+# They will be the headings of the heatmap strips
+variable_labels <- c(
+  k1 = "Outliers",
+  k2 = "Leverage points",
+  k3 = "Femininity",
+  k4 = "Model",
+  k5 = "Functional for damages",
+  k6 = "Femininity: Main vs. interaction",
+  k7 = "Controlling for year"
+)
+
+# Each group of decisions k* encompasses several options which we relabel, 
+# so they have more meaningful labels
+df <- df %>% mutate(
+  k1 = factor(k1, levels = c(3, 1, 2), labels = c("Drop 2 highest deaths", "Drop none", "Drop 1 highest deaths")),
+  k2 = factor(k2, levels = c(1, 2, 3, 4), labels = c("Drop none", "Drop 1 highest damage", "Drop 2 highest damage", "Drop 3 highest damage")),
+  k3 = factor(k3, levels = c(2, 1), labels = c("Femininity (1-11)", "Female (1/0)")),
+  k4 = factor(k4, levels = c(2, 1), labels = c("Negative Binomial", "Log(fatalities+1)")),
+  k5 = factor(k5, levels = c(1, 2), labels = c("Linear: $", "Log: ln($)")),
+  k6 = factor(k6, levels = c(2, 1, 3, 4, 5, 6),
+              labels = c("X Damages & Min Pressure", "X Damages", "X Damages & Wind",
+                         "X Damages & Hurricane Cat.", "X Damages & Pressure, Wind, Cat.", "Main effect")),
+  k7 = factor(k7, levels = c(1, 2, 3), labels = c("None", "Year*Damages", "Post 1979 (1/0)*Damages"))
+)
+```
+
+## Step 2: Build up the density plot
+
+Now, we want to build up the density plot. The density plot describes the 
+distribution of the outcome variable. The x-axis shows all the possible values 
+of the outcome variable while the y-axis represents the density for a given 
+value of the outcome variable. The smooth curve summarizes how likely values are 
+to occur in different ranges of the variable. 
+
+Now, let's plot the blue density curve for all values, ignoring the significant
+label for now.
+
+```{r}
+# TODO: Define the min of the outcome variable as x_min
+x_min <- min(df[[outcome_var]], na.rm = TRUE)
+
+# TODO: Define the max of the outcome variable as x_max
+x_max <- max(df[[outcome_var]], na.rm = TRUE)
+
+# TODO: Compute the density for the outcome variable as dens_all
+dens_all <- density(df[[outcome_var]], na.rm = TRUE)
+
+# TODO: Transform the list into a dataframe with columns x and y
+dens_all_df <- data.frame(x = dens_all$x, y = dens_all$y)
+
+# TODO: Create a simple density plot
+simple_density_plot <- ggplot(dens_all_df, aes(x = x, y = y)) +
+  geom_line(color = "steelblue") +
+  theme_minimal()
+
+simple_density_plot
+```
+Next step is to highlight the significant values in the density plot.
+
+```{r eval=TRUE}
+# TODO: Compute the density for the significant values: dens_sig
+dens_sig <- density(df[[outcome_var]][df$significant], na.rm = TRUE)
+
+# TODO: Compute percent of significant values: sig_share
+sig_share <- mean(df$significant, na.rm = TRUE)
+
+# Adjusts the density values for the significant data (dens_sig), 
+# scaling the density to match the proportion of significant rows (sig_share), 
+# and ensures it doesn't exceed the overall density (dens_all$y).
+dens_sig$y <- pmin(dens_sig$y * sig_share, dens_all$y)
+
+# TODO: Transform the list into a dataframe with columns x and y
+dens_sig_df <- data.frame(x = dens_sig$x, y = dens_sig$y)
+
+# TODO: Combine both created datasets into one common df_dens 
+# Create factor variable called type with levels "All" and "Significant"
+dens_all_df$type <- factor("All", levels = c("All", "Significant"))
+dens_sig_df$type <- factor("Significant", levels = c("All", "Significant"))
+df_dens <- rbind(dens_all_df, dens_sig_df)
+
+# Set a common x-axis (to align with the heatmap strips)
+x_buffer <- 0.1 * (x_max - x_min)
+common_xlim <- c(x_min, x_max + x_buffer)
+
+# TODO: Create a common density plot
+# Find the correct geom for the significant values
+# The colours used are "steelblue" and "tomato"
+# Provide an expressive label for the x-axis
+# Use common x-axis
+# Save as density_plot
+# Add the following theme settings to your plot
+density_plot <- ggplot(df_dens, aes(x = x, y = y, color = type, fill = type)) +
+  geom_line(data = subset(df_dens, type == "All"), size = 1) +
+  geom_area(data = subset(df_dens, type == "Significant"), alpha = 0.7) +
+  scale_color_manual(values = c("All" = "steelblue", "Significant" = "tomato")) +
+  scale_fill_manual(values = c("All" = "steelblue", "Significant" = "tomato")) +
+  labs(x = "Excess Fatalities", color = "", fill = "") +
+  coord_cartesian(xlim = common_xlim) +
+  theme_minimal(base_size = 11) +
+  theme(
+    legend.key.height = unit(0.3, "cm"),
+    legend.text = element_text(size = 9),
+    legend.position = c(0.9, 0.95),
+    legend.justification = c("right", "top"),
+    legend.direction = "vertical",
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.title.y = element_blank(),
+    axis.title.x = element_text(size = 10),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  )
+
+# TODO: Output the density plot
+density_plot
+
+```
+
+Finally, combine the code from the previous steps to write a function called 
+*generate_density_plot*, which takes as input a dataframe *data*, the name 
+of the outcome variable *outcome_var* and the label for the outcome variable to 
+be displayed in the plot *outcome_var_label*.
+
+```{r}
+# TODO:
+generate_density_plot <- function(data, outcome_var, outcome_var_label) {
+  # Define the min and max of the outcome variable
+  x_min <- min(data[[outcome_var]], na.rm = TRUE)
+  x_max <- max(data[[outcome_var]], na.rm = TRUE)
+  
+  # Compute the density for all values
+  dens_all <- density(data[[outcome_var]], na.rm = TRUE)
+  dens_all_df <- data.frame(x = dens_all$x, y = dens_all$y)
+  
+  # Compute the density for significant values
+  dens_sig <- density(data[[outcome_var]][data$significant], na.rm = TRUE)
+  sig_share <- mean(data$significant, na.rm = TRUE)
+  
+  # Adjust density values for significant data
+  dens_sig$y <- pmin(dens_sig$y * sig_share, dens_all$y)
+  dens_sig_df <- data.frame(x = dens_sig$x, y = dens_sig$y)
+  
+  # Combine datasets
+  dens_all_df$type <- factor("All", levels = c("All", "Significant"))
+  dens_sig_df$type <- factor("Significant", levels = c("All", "Significant"))
+  df_dens <- rbind(dens_all_df, dens_sig_df)
+  
+  # Set common x-axis
+  x_buffer <- 0.1 * (x_max - x_min)
+  common_xlim <- c(x_min, x_max + x_buffer)
+  
+  # Create density plot
+  density_plot <- ggplot(df_dens, aes(x = x, y = y, color = type, fill = type)) +
+    geom_line(data = subset(df_dens, type == "All"), size = 1) +
+    geom_area(data = subset(df_dens, type == "Significant"), alpha = 0.7) +
+    scale_color_manual(values = c("All" = "steelblue", "Significant" = "tomato")) +
+    scale_fill_manual(values = c("All" = "steelblue", "Significant" = "tomato")) +
+    labs(x = outcome_var_label, color = "", fill = "") +
+    coord_cartesian(xlim = common_xlim) +
+    theme_minimal(base_size = 11) +
+    theme(
+      legend.key.height = unit(0.3, "cm"),
+      legend.text = element_text(size = 9),
+      legend.position = c(0.9, 0.95),
+      legend.justification = c("right", "top"),
+      legend.direction = "vertical",
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      axis.title.y = element_blank(),
+      axis.title.x = element_text(size = 10),
+      panel.grid.major.y = element_blank(),
+      panel.grid.minor.y = element_blank()
+    )
+  
+  return(density_plot)
+}
+```
+
+Test your function before proceeding to the next step.
+
+```{r}
+# TODO: 
+test_density_plot <- generate_density_plot(df, outcome_var, "Excess Fatalities")
+test_density_plot
+```
+
+## Step 3: Creating the heatmap strips plot
+
+In the file *heatmap_generation.R* you will find the code to create the heatmap
+strips with explanatory comments. 
+
+Go through the code and add a command at the end to plot the heatmap strips
+as in the reference plot. Copy the command here.
+
+```{r eval=TRUE}
+# TODO:
+source("prep_data.R")
+source("heatmap_generation.R")
+
+# Plot the heatmap strips
+wrap_plots(heatmap_strips, ncol = 1)
+```
+
+Now, create a new function *generate_heatmap_strips* which takes as input which 
+takes as input a dataframe *data*, the name of the outcome variable 
+*outcome_var* as well as a vector ofvariable names representing the analytical 
+decisions *strip_vars* and a named vector providing the display labels for these 
+decision variables *variable_labels*. The function should return a ggplot 
+heatmap strip representing the distribution of outcomes for the levels of the 
+given decision variable and the vector *strip_vars* (this variable is reordered 
+within the function). Fill the function by copying the heatmap strip generation 
+code starting from the comment "Binning Setup". 
+
+```{r}
+generate_heatmap_strips <- function(data, outcome_var, strip_vars, variable_labels) {
+  df <- data
+  
+  # --- Binning Setup ---
+  n_bins <- 20                                # Specifies the number of bins for dividing the outcome variable.
+  x_min <- min(df[[outcome_var]], na.rm = TRUE) # Finds the minimum value of the outcome variable (ignoring missing values).
+  x_max <- max(df[[outcome_var]], na.rm = TRUE) # Finds the maximum value of the outcome variable (ignoring missing values).
+  x_buffer <- 0.1 * (x_max - x_min)           # Adds a 10% buffer to the range for better plot scaling.
+  common_xlim <- c(x_min, x_max + x_buffer)   # Defines the common X-axis limits for visualizations (with buffer).
+  breaks <- seq(x_min, x_max, length.out = n_bins + 1) # Creates evenly spaced breaks for binning the outcome variable.
+
+  # Assign outcome bin
+  bin_mids <- head(breaks, -1) + diff(breaks) / 2 # Calculates the midpoints of the bins for reference.
+  df <- df %>% mutate(outcome_bin = cut(.data[[outcome_var]], breaks = breaks, include.lowest = TRUE)) # Bins the outcome variable and adds a new column (`outcome_bin`) to the dataset.
+
+  # --- Fit Linear Model ---
+  reg_formula <- as.formula(paste(outcome_var, "~", paste(strip_vars, collapse = " + "))) # Constructs a regression formula, linking the outcome variable to the strip variables.
+  lm_model <- lm(reg_formula, data = df)  # Fits a linear regression model using the formula and dataset.
+  coefs <- coef(lm_model)                # Extracts the coefficients (estimates) from the fitted model.
+
+  # Format coefficients
+  tidy_coefs <- tibble::enframe(coefs, name = "term", value = "estimate") %>% # Converts the coefficients into a tidy format (data frame).
+    filter(term != "(Intercept)") %>%    # Filters out the intercept term, since it doesn't represent a variable's effect.
+    rowwise() %>%                        # Applies row-wise operations for adding variable and level information.
+    mutate(
+      var = strip_vars[which.max(sapply(strip_vars, function(v) startsWith(term, v)))], # Maps the coefficient term to its associated variable.
+      level = trimws(sub(paste0("^", var), "", term)) # Extracts the factor level from the term (removing the variable prefix).
+    ) %>%
+    ungroup()                          # Returns the data frame to its ungrouped state.
+
+  # Reorder factor levels based on effect size
+  for (var in strip_vars) {
+    ref_level <- levels(df[[var]])[1] # Identifies the reference (base) level for the factor variable.
+    coef_sub <- tidy_coefs %>% filter(var == !!var & level != ref_level) %>% # Filters coefficients specific to the variable (excluding the reference level).
+      arrange(desc(abs(estimate))) %>% pull(level) # Orders the factor levels based on the absolute effect size of their coefficients.
+    df[[var]] <- factor(df[[var]], levels = unique(c(ref_level, coef_sub))) # Reorders factor levels in the dataset based on effect size.
+  }
+
+  # Label formatting for plot text
+  label_lookup <- tidy_coefs %>%
+    mutate(
+      rounded = round(estimate, 2), # Rounds the effect estimates to two decimal places for better readability on the plot.
+      label_text = case_when(      # Generates text labels based on the sign and magnitude of the effect estimates.
+        rounded > 0 ~ paste0("'+", formatC(rounded, format = "f", digits = 2), "'"), # Positive effects are prefixed with "+ ".
+        rounded < 0 ~ paste0("'", formatC(rounded, format = "f", digits = 2), "'"),  # Negative effects are displayed as-is.
+        TRUE ~ "'0.00'"           # "0.00" for effects that are exactly or nearly zero.
+      )
+    ) %>% select(var, level, label_text) # Selects only relevant columns for later use in visualization.
+
+  # Add reference labels
+  ref_labels <- lapply(strip_vars, function(var) {
+    base_level <- levels(df[[var]])[1] # Identifies the base level for each categorical variable.
+    tibble(var = var, level = base_level, label_text = "Ref.") # Generates a reference label ("Ref.") for the base level.
+  }) %>% bind_rows()                 # Combines the reference labels for all variables into a single data frame.
+
+  label_lookup <- bind_rows(label_lookup, ref_labels) # Combines effect labels and reference labels for later lookup.
+
+  # --- Variable Influence Ordering ---
+  influence_scores <- tidy_coefs %>%
+    group_by(var) %>%                # Groups coefficients by variable.
+    summarise(max_abs_effect = max(abs(estimate), na.rm = TRUE)) %>% # Calculates the maximum absolute effect size for each variable.
+    arrange(desc(max_abs_effect))    # Orders variables based on their importance (effect size).
+
+  strip_vars <- influence_scores$var  # Updates the order of `strip_vars` based on the computed influence scores.
+
+  # --- Heatmap Strip Generator ---
+  # Defines a function to generate heatmap strips for visualizing the distribution of a variable across outcome bins.
+  generate_heatmap_strip <- function(df, varname, outcome_var, breaks, base_color, var_label) {
+    var_sym <- sym(varname) # Converts the variable name into a symbol for tidy evaluation (programmatic reference).
+    out_sym <- sym(outcome_var) # Converts the outcome variable name into a symbol for programmatic manipulation.
+    x_label_pos <- x_max + 0.01 * (x_max - x_min) # Sets the position for labels on the X-axis slightly outside the plot bounds.
+    df <- df %>% mutate(!!var_sym := df[[varname]]) # Ensures the variable is included in the data frame for manipulation.
+    original_levels <- levels(df[[varname]]) # Extracts the original factor levels of the variable.
+    first_level <- original_levels[1] # Identifies the first (reference) level of the variable for labeling.
+
+    heatmap_data <- df %>%
+      mutate(outcome_bin = cut(!!out_sym, breaks = breaks, include.lowest = TRUE)) %>% # Bins the outcome variable using defined breaks and adds it to the data frame.
+      count(outcome_bin, !!var_sym) %>% # Counts occurrences of each variable level within the outcome bins.
+      group_by(outcome_bin) %>% # Groups data by outcome bins for proportion calculations.
+      mutate(prop = n / sum(n)) %>% # Calculates proportions within each bin, normalized to sum to 1 in each bin group.
+      ungroup() %>% # Removes the grouping to continue processing.
+      complete(outcome_bin, !!var_sym, fill = list(prop = 0)) %>% # Ensures all possible combinations of outcome bins and variable levels exist, filling missing entries with zeros.
+      mutate(
+        bin_index = as.integer(outcome_bin), # Converts the outcome bins into integer indices.
+        xmin = breaks[bin_index], # Defines the left boundary of each bin for visualization.
+        xmax = breaks[bin_index + 1], # Defines the right boundary of each bin for visualization.
+        !!var_sym := factor(!!var_sym, levels = levels(df[[varname]])) # Ensures factor levels match their original ordering.
+      )
+
+    heatmap_data <- add_variable_label_row(heatmap_data, varname, base_color, var_label) # Adds a custom row for the variable label in the heatmap data.
+
+    label_data <- heatmap_data %>%
+      filter(!is.na(!!var_sym), !is.na(prop)) %>% # Filters out rows where variable levels or proportions are missing/NA.
+      distinct(!!var_sym) %>% # Selects unique levels of the variable for labeling.
+      mutate(var = varname) %>% # Associates the variable name with its levels for joining with labels.
+      rename(level_name = !!var_sym) %>% # Renames the key column to `level_name` for compatibility with label lookup.
+      left_join(label_lookup, by = c("var", "level_name" = "level")) %>% # Joins precomputed label lookup data containing effect estimates and reference labels.
+      mutate(
+        label_text = ifelse(label_text == "Ref.", "italic('Ref.')", label_text), # Formats the label for the reference level as italic text for the plot.
+        !!var_sym := factor(level_name, levels = levels(heatmap_data[[varname]])) # Ensures factor levels in the data match the original ordering.
+      )
+
+    # Initiates a ggplot object to create the heatmap. The Y-axis corresponds to variable levels, and the fill represents proportions.
+    ggplot(heatmap_data, aes(y = !!var_sym, fill = prop)) +
+      # Adds rectangles for each combination of bins and levels, colored based on proportions.
+      geom_rect(aes(xmin = xmin, xmax = xmax, ymin = as.numeric(!!var_sym) - 0.5, ymax = as.numeric(!!var_sym) + 0.5), color = NA) +
+      # Adds text labels for each variable level, including effect estimates or "Ref." labels, positioned outside the plot.
+      geom_text(data = label_data, aes(y = !!var_sym, label = label_text), x = x_label_pos, inherit.aes = FALSE, hjust = 0, size = 3, parse = TRUE) +
+      # Uses a gradient color scale, transitioning from white (low proportions) to `base_color` (high proportions).
+      scale_fill_gradient(low = "white", high = base_color, na.value = NA) +
+      # Sets the X-axis limits based on the global range across all strips while preventing expansions.
+      scale_x_continuous(limits = c(x_min, x_max), expand = c(0, 0)) +
+      # Formats the labels: bold for variable name, italicized for the base level, and normal for others.
+      scale_y_discrete(
+        labels = function(labs) {
+          labs <- ifelse(labs == "label", paste0("**", var_label, "**"),
+                         ifelse(labs == first_level, paste0("*", labs, "*"), labs))
+          return(labs)
+        },
+        expand = c(0, 0) # Prevents expansion of the Y-axis while customizing labels for the variable (bold/italic styling).
+      ) +
+      # Ensures consistent X-axis limits across all strips, using precomputed `common_xlim`.
+      coord_cartesian(xlim = common_xlim) +
+      # Applies a minimalistic theme to the plot with a base font size of 10 for elements.
+      theme_minimal(base_size = 10) +
+      theme(
+        legend.position = "none", # Hides the legend, as proportions are visually represented directly on the plot.
+        axis.text.x = element_blank(), # Removes text labels on the X-axis for a cleaner appearance.
+        axis.ticks.x = element_blank(), # Removes ticks on the X-axis for simplicity.
+        axis.title.y = element_blank(), # Removes Y-axis title to avoid redundant information.
+        axis.text.y = element_markdown(), # Enables Markdown formatting for Y-axis labels (e.g., bold or italicized text).
+        panel.grid = element_blank(), # Removes grid lines for a cleaner heatmap presentation.
+        plot.margin = margin(0, 20, 0, 10) # Sets custom plot margins for spacing.
+      )
+  }
+
+  # --- Add Variable Label Row Helper ---
+  # Defines a helper function to add a label row to the variable's heatmap data for labeling purposes.
+  add_variable_label_row <- function(data, varname, base_color, var_label) {
+    orig_levels <- levels(data[[varname]]) # Extracts the original factor levels of the variable.
+    # Creates a new level order, placing the label row ("label") at the last position in the reversed order.
+    new_levels <- rev(c("label", orig_levels))
+    # Updates the variable's factor levels to include the new levels for labeling.
+    data[[varname]] <- factor(data[[varname]], levels = new_levels)
+    # Creates a data frame for the label row with placeholder values (missing for most columns except "xmin" and "xmax").
+    label_row <- data.frame(outcome_bin = NA, prop = NA, xmin = x_min, xmax = x_max, level = 0)
+    # Assigns the `label` level to the `varname` column in the label row.
+    label_row[[varname]] <- factor("label", levels = new_levels)
+    # Ensures all extra columns present in the original dataset are added to the label row with NA values as placeholders.
+    for (col in setdiff(names(data), names(label_row))) label_row[[col]] <- NA
+    # Combines the label row with the original data, ensuring their columns align.
+    bind_rows(label_row[, names(data)], data)
+  }
+
+  # Generates a set of perceptually uniform colors (using the `viridis` package) for use in the heatmaps.
+  # Each variable gets a unique color based on the number of `strip_vars`.
+  base_colors <- viridis(length(strip_vars), option = "D")
+
+  # Iterates over the list of variables (`strip_vars`) and their associated colors (`base_colors`) to create heatmap strips for each.
+  heatmap_strips <- Map(function(varname, base_color) {
+    # Retrieves the corresponding label for the variable (to use for visual annotations).
+    var_label <- variable_labels[[varname]]
+
+    # Calls the `generate_heatmap_strip` function to create the heatmap for the variable using its associated color and label.
+    generate_heatmap_strip(df, varname, outcome_var, breaks, base_color, var_label)
+  }, varname = strip_vars, base_color = base_colors)
+  
+  return(list(heatmap_strips = heatmap_strips, strip_vars = strip_vars))
+}
+```
+
+
+## Step 4: Create the top-level function
+
+Finally, you will create a top-level function *plot_multiverse*, which takes the 
+following arguments: a string specifying the use case (for now: "hurricane"). 
+Optionally, the function should also accept an argument *output_path*, which 
+specifies a file path where the plot will be saved if provided. This function is 
+supposed to 
+
+1. call the function *prep_data* from *prep_data.R* with *use_case = "hurricane"*
+2. unpack the returned into list into its respective components
+3. call the function *generate_density_plot* and save the returned object
+4. call the function *generate_heatmap_strips* and unpack the returned object
+5. include the following options for the combined plot
+```{r eval=TRUE}
+density_ratio <- 0.5  # Height of density plot vs heatmap
+strip_levels <- sapply(strip_vars, function(var) nlevels(df[[var]]))
+total_strip_levels <- sum(strip_levels)
+heights_vector <- c(density_ratio * total_strip_levels, strip_levels + 1)
+```
+6. plot both in one plot
+7. optionally save the plot (width=11.50, height=6.12)
+
+
+```{r}
+plot_multiverse <- function(use_case, output_path = NULL) {
+  # 1. call the function prep_data from prep_data.R with use_case = "hurricane"
+  prep <- prep_data(use_case = use_case)
+  
+  # 2. unpack the returned list into its respective components
+  df <- prep[[1]]
+  outcome_var <- prep[[2]]
+  outcome_var_label <- prep[[3]]
+  strip_vars <- prep[[4]]
+  variable_labels <- prep[[5]]
+  
+  # 3. call the function generate_density_plot and save the returned object
+  density_plot <- generate_density_plot(df, outcome_var, outcome_var_label)
+  
+  # 4. call the function generate_heatmap_strips and unpack the returned object
+  heatmap_result <- generate_heatmap_strips(df, outcome_var, strip_vars, variable_labels)
+  heatmap_strips <- heatmap_result$heatmap_strips
+  strip_vars <- heatmap_result$strip_vars
+  
+  # 5. include the following options for the combined plot
+  density_ratio <- 0.5  # Height of density plot vs heatmap
+  strip_levels <- sapply(strip_vars, function(var) nlevels(df[[var]]))
+  total_strip_levels <- sum(strip_levels)
+  heights_vector <- c(density_ratio * total_strip_levels, strip_levels + 1)
+  
+  # 6. plot both in one plot
+  combined_plot <- wrap_plots(
+    c(list(density_plot), heatmap_strips),
+    ncol = 1,
+    heights = heights_vector
+  )
+  
+  # 7. optionally save the plot (width=11.50, height=6.12)
+  if (!is.null(output_path)) {
+    ggsave(output_path, combined_plot, width = 11.50, height = 6.12)
+  }
+  
+  return(combined_plot)
+}
+
+# Test the function
+final_plot <- plot_multiverse("hurricane")
+final_plot
+```
+
+
+# Task 3: Create a package and git
+
+Please provide the link to your GitHub repository here: <INSERT>
+
+Also include the command to install your package
+```{r eval=FALSE}
+remotes::install_github("abc")
+```
+
+# Task 4: Test your package with a different dataset
+
+In a recent study, Schunck et al. (2025) investigated the relationship between attractiveness and earnings. Specifically, the authors tested whether the returns to physical attractiveness vary depending on the alignment between an employee’s gender and the gender composition of their occupation. To test the robustness of their findings, the authors ran a multiverse analysis. You will use the results from this multiverse analysis to generate our second empirical multiverse plot. (In fact, the authors run several multiverse analyses; we focus on the one that investigates the main attractiveness effect for women).
+
+Apply your package to the second dataset called *beauty_mva_results.csv* in the */data* directory. Answer the following questions using the functions from the R package you just created.
+You do not need to re-run the actual multiverse analysis; the dataset in the 'data' subdirectory already contains the results from 864 multiverse models.
+
+1. Create a plot visualizing whether attractive people earn more.
+
+```{r eval=TRUE}
+beauty_plot <- plot_multiverse("beauty")
+beauty_plot
+```
+2. If so, is this effect more/less pronounced in gender-typical occupations? Explain in 3-5 sentences.
+
+**Answer:** This does not become a study of gender-typical occupations in the multiverse analysis of beauty to earnings presented here. The analytical decisions (k1-k6) refer to methodological choices about age restrictions, interviewer exclusions, control variables, treatment coding, outcome measures, and model specifications. Choosing "Occupation" under k3 Controls means occupational controls are included as covariates and not about whether the gender composition of occupations is being analyzed. This multiverse analysis tests the main effect of attractiveness on earnings across 864 specifications without considering interactions by occupational gender typicality. No such variable is in the data regarding occupational gender composition or alignment between employee gender and occupation type.
